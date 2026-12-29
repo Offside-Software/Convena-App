@@ -15,9 +15,9 @@ class EventService extends ChangeNotifier {
 
   static String get baseUrl {
     if (!kIsWeb && Platform.isAndroid) {
-      return 'http://10.0.2.2:6969';
+      return 'http://10.0.2.2:8000';
     }
-    return 'http://127.0.0.1:6969';
+    return 'http://127.0.0.1:8000';
   }
 
   static final List<Event> _fallbackEvents = [

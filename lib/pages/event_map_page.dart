@@ -30,11 +30,13 @@ class EventMapPage extends StatefulWidget {
 class _EventMapPageState extends State<EventMapPage> {
   late final MapController _mapController;
   final TextEditingController _searchController = TextEditingController();
+  final FocusNode _searchFocusNode = FocusNode();
   final PageController _pageController = PageController(viewportFraction: 0.94);
 
   late List<EventLocation> _allEvents;
   late List<EventLocation> _filteredEvents;
   late EventLocation _selectedEvent;
+  bool _showSearchResults = false;
 
   int _currentNavIndex = 2;
 
@@ -101,6 +103,7 @@ class _EventMapPageState extends State<EventMapPage> {
   void dispose() {
     _mapController.dispose();
     _searchController.dispose();
+    _searchFocusNode.dispose();
     _pageController.dispose();
     super.dispose();
   }
@@ -108,6 +111,7 @@ class _EventMapPageState extends State<EventMapPage> {
   void _onSearchChanged(String query) {
     final q = query.trim().toLowerCase();
     setState(() {
+      _showSearchResults = q.isNotEmpty;
       if (q.isEmpty) {
         _filteredEvents = List.from(_allEvents);
       } else {
@@ -123,6 +127,60 @@ class _EventMapPageState extends State<EventMapPage> {
         _mapController.move(_selectedEvent.coordinates, _defaultZoom);
       }
     });
+
+    if (_filteredEvents.length > 1) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _pageController.hasClients) {
+          _pageController.jumpToPage(0);
+        }
+      });
+    }
+  }
+
+  void _clearSearch() {
+    _searchController.clear();
+    _searchFocusNode.unfocus();
+    setState(() {
+      _showSearchResults = false;
+      _filteredEvents = List.from(_allEvents);
+      if (_filteredEvents.isNotEmpty) {
+        _selectedEvent = _filteredEvents.first;
+        _mapController.move(_selectedEvent.coordinates, _defaultZoom);
+      }
+    });
+    if (_filteredEvents.length > 1) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _pageController.hasClients) {
+          _pageController.jumpToPage(0);
+        }
+      });
+    }
+  }
+
+  void _selectEventFromSearch(EventLocation ev) {
+    _searchFocusNode.unfocus();
+    final idx = _filteredEvents.indexWhere(
+      (e) =>
+          e.eventTitle == ev.eventTitle &&
+          e.latitude == ev.latitude &&
+          e.longitude == ev.longitude,
+    );
+    setState(() {
+      _selectedEvent = ev;
+      _showSearchResults = false;
+    });
+    _mapController.move(ev.coordinates, _defaultZoom);
+    if (idx >= 0 && _filteredEvents.length > 1) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _pageController.hasClients) {
+          _pageController.animateToPage(
+            idx,
+            duration: const Duration(milliseconds: 300),
+            curve: Curves.easeOut,
+          );
+        }
+      });
+    }
   }
 
   @override
@@ -297,7 +355,12 @@ class _EventMapPageState extends State<EventMapPage> {
                     decoration: BoxDecoration(
                       color: AppColors.grey3,
                       borderRadius: BorderRadius.circular(24),
-                      border: Border.all(color: AppColors.grey2, width: 1),
+                      border: Border.all(
+                        color: _showSearchResults
+                            ? AppColors.accent
+                            : AppColors.grey2,
+                        width: 1.2,
+                      ),
                     ),
                     padding: const EdgeInsets.symmetric(horizontal: 14),
                     child: Row(
@@ -311,7 +374,13 @@ class _EventMapPageState extends State<EventMapPage> {
                         Expanded(
                           child: TextField(
                             controller: _searchController,
+                            focusNode: _searchFocusNode,
                             onChanged: _onSearchChanged,
+                            onTap: () {
+                              if (_searchController.text.trim().isNotEmpty) {
+                                setState(() => _showSearchResults = true);
+                              }
+                            },
                             style: const TextStyle(
                               color: AppColors.white,
                               fontSize: 14,
@@ -328,16 +397,166 @@ class _EventMapPageState extends State<EventMapPage> {
                             ),
                           ),
                         ),
+                        if (_searchController.text.isNotEmpty)
+                          GestureDetector(
+                            onTap: _clearSearch,
+                            behavior: HitTestBehavior.opaque,
+                            child: Container(
+                              padding: const EdgeInsets.all(4),
+                              decoration: BoxDecoration(
+                                color: AppColors.grey2,
+                                shape: BoxShape.circle,
+                              ),
+                              child: const Icon(
+                                Icons.close_rounded,
+                                color: AppColors.white,
+                                size: 15,
+                              ),
+                            ),
+                          ),
                       ],
                     ),
                   ),
+
+                  // Extended Search Dropdown Results
+                  if (_showSearchResults)
+                    Container(
+                      margin: const EdgeInsets.only(top: 8),
+                      constraints: const BoxConstraints(maxHeight: 220),
+                      decoration: BoxDecoration(
+                        color: AppColors.grey3,
+                        borderRadius: BorderRadius.circular(18),
+                        border: Border.all(color: AppColors.grey2, width: 1.2),
+                        boxShadow: [
+                          BoxShadow(
+                            color: AppColors.black.withValues(alpha: 0.55),
+                            blurRadius: 16,
+                            offset: const Offset(0, 6),
+                          ),
+                        ],
+                      ),
+                      child: _filteredEvents.isEmpty
+                          ? Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 16,
+                                vertical: 14,
+                              ),
+                              child: Row(
+                                children: [
+                                  const Icon(
+                                    Icons.search_off_rounded,
+                                    color: AppColors.grey,
+                                    size: 18,
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: Text(
+                                      'Event "${_searchController.text}" tidak ditemukan',
+                                      style: const TextStyle(
+                                        color: AppColors.grey,
+                                        fontSize: 13,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            )
+                          : ListView.separated(
+                              shrinkWrap: true,
+                              padding: const EdgeInsets.symmetric(vertical: 6),
+                              itemCount: _filteredEvents.length,
+                              separatorBuilder: (_, _) => Divider(
+                                color: AppColors.grey2.withValues(alpha: 0.6),
+                                height: 1,
+                                indent: 14,
+                                endIndent: 14,
+                              ),
+                              itemBuilder: (context, index) {
+                                final ev = _filteredEvents[index];
+                                final isSelected = ev == _selectedEvent;
+                                return InkWell(
+                                  onTap: () => _selectEventFromSearch(ev),
+                                  borderRadius: BorderRadius.circular(12),
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 14,
+                                      vertical: 10,
+                                    ),
+                                    child: Row(
+                                      children: [
+                                        Container(
+                                          width: 34,
+                                          height: 34,
+                                          decoration: BoxDecoration(
+                                            color: isSelected
+                                                ? AppColors.accent
+                                                : AppColors.grey2,
+                                            borderRadius:
+                                                BorderRadius.circular(10),
+                                          ),
+                                          child: Icon(
+                                            Icons.location_on_rounded,
+                                            size: 18,
+                                            color: isSelected
+                                                ? AppColors.black
+                                                : AppColors.accent,
+                                          ),
+                                        ),
+                                        const SizedBox(width: 12),
+                                        Expanded(
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              Text(
+                                                ev.eventTitle,
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: TextStyle(
+                                                  color: isSelected
+                                                      ? AppColors.accent
+                                                      : AppColors.white,
+                                                  fontSize: 13.5,
+                                                  fontWeight: FontWeight.w700,
+                                                ),
+                                              ),
+                                              const SizedBox(height: 2),
+                                              Text(
+                                                ev.venueName,
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: const TextStyle(
+                                                  color: AppColors.grey,
+                                                  fontSize: 11.5,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                        if (ev.distance.isNotEmpty)
+                                          Text(
+                                            ev.distance,
+                                            style: const TextStyle(
+                                              color: AppColors.grey,
+                                              fontSize: 11.5,
+                                              fontWeight: FontWeight.w600,
+                                            ),
+                                          ),
+                                      ],
+                                    ),
+                                  ),
+                                );
+                              },
+                            ),
+                    ),
                 ],
               ),
             ),
           ),
 
-          // floating near me
-          Positioned(
+          // floating near me (sembunyikan sementara saat extended search terbuka)
+          if (!_showSearchResults)
+            Positioned(
             top: MediaQuery.of(context).padding.top + 130,
             right: 20,
             child: GestureDetector(

@@ -37,9 +37,9 @@ class AuthService extends ChangeNotifier {
     // Android emulator cannot access 127.0.0.1 (it refers to the emulator itself)
     // 10.0.2.2 maps to host machine localhost
     if (!kIsWeb && Platform.isAndroid) {
-      return 'http://10.0.2.2:6969';
+      return 'http://10.0.2.2:8000';
     }
-    return 'http://127.0.0.1:6969';
+    return 'http://127.0.0.1:8000';
   }
 
   void _loadFromPrefs() {
