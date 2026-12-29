@@ -78,7 +78,7 @@ class AuthService extends ChangeNotifier {
 
       final data = jsonDecode(response.body);
 
-      if (response.statusCode == 200) {
+      if (response.statusCode == 200 || response.statusCode == 201) {
         final authResponse = AuthResponse.fromJson(
           data as Map<String, dynamic>,
         );
