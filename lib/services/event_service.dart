@@ -163,11 +163,16 @@ class EventService extends ChangeNotifier {
 
       if (response.statusCode == 200) {
         final decoded = jsonDecode(response.body);
-        if (decoded is Map<String, dynamic> &&
-            decoded['registration'] is Map<String, dynamic>) {
-          final reg = EventRegistration.fromJson(
-            decoded['registration'] as Map<String, dynamic>,
-          );
+        Map<String, dynamic>? regMap;
+        if (decoded is Map<String, dynamic>) {
+          if (decoded['registration'] is Map<String, dynamic>) {
+            regMap = decoded['registration'] as Map<String, dynamic>;
+          } else if (decoded['id'] != null && decoded['ticketCode'] != null) {
+            regMap = decoded;
+          }
+        }
+        if (regMap != null) {
+          final reg = EventRegistration.fromJson(regMap);
           _myRegistrationsCache[eventId] = reg;
           notifyListeners();
           return reg;
@@ -240,10 +245,11 @@ class EventService extends ChangeNotifier {
       final map = decoded is Map<String, dynamic>
           ? decoded
           : <String, dynamic>{'message': 'Berhasil'};
-      if (map['registration'] is Map<String, dynamic>) {
-        final reg = EventRegistration.fromJson(
-          map['registration'] as Map<String, dynamic>,
-        );
+      final regMap = map['registration'] is Map<String, dynamic>
+          ? map['registration'] as Map<String, dynamic>
+          : (map['id'] != null && map['ticketCode'] != null ? map : null);
+      if (regMap != null) {
+        final reg = EventRegistration.fromJson(regMap);
         emitAttendanceEvent(
           AttendanceRealtimeEvent(
             eventType: 'registration.created',

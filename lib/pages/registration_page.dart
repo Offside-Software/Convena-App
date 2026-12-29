@@ -38,6 +38,14 @@ class _RegistrationPageState extends State<RegistrationPage> {
   void initState() {
     super.initState();
     _currentTier = widget.selectedTier;
+    for (final controller in [
+      _nameController,
+      _emailController,
+      _nimController,
+      _institutionController,
+    ]) {
+      controller.addListener(_onFormChanged);
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       try {
@@ -58,12 +66,29 @@ class _RegistrationPageState extends State<RegistrationPage> {
     });
   }
 
+  void _onFormChanged() {
+    if (mounted) setState(() {});
+  }
+
+  bool get _isFormComplete {
+    if (_nameController.text.trim().isEmpty) return false;
+    if (_emailController.text.trim().isEmpty) return false;
+    if (_nimController.text.trim().isEmpty) return false;
+    if (_isExternal && _institutionController.text.trim().isEmpty) return false;
+    return true;
+  }
+
   @override
   void dispose() {
-    _nameController.dispose();
-    _emailController.dispose();
-    _nimController.dispose();
-    _institutionController.dispose();
+    for (final controller in [
+      _nameController,
+      _emailController,
+      _nimController,
+      _institutionController,
+    ]) {
+      controller.removeListener(_onFormChanged);
+      controller.dispose();
+    }
     super.dispose();
   }
 
@@ -136,7 +161,8 @@ class _RegistrationPageState extends State<RegistrationPage> {
 
   Future<void> _submitForm() async {
     if (_isSubmitting) return;
-    if (!_formKey.currentState!.validate()) {
+    final isValid = _formKey.currentState?.validate() ?? false;
+    if (!isValid || !_isFormComplete) {
       _showSnackBar(
         title: 'Data Belum Lengkap',
         message: 'Mohon lengkapi seluruh kolom pendaftaran terlebih dahulu.',
@@ -148,6 +174,14 @@ class _RegistrationPageState extends State<RegistrationPage> {
     final attendeeName = _nameController.text.trim();
     final attendeeEmail = _emailController.text.trim();
     final nim = _nimController.text.trim();
+    if (nim.isEmpty) {
+      _showSnackBar(
+        title: 'NIM Wajib Diisi',
+        message: 'Mohon masukkan NIM Anda sebelum mendaftar.',
+        isError: true,
+      );
+      return;
+    }
     final institution = _isExternal
         ? '${_institutionController.text.trim()} (NIM: $nim)'
         : '${widget.event.company ?? 'Kampus Internal'} (NIM: $nim)';
@@ -161,6 +195,7 @@ class _RegistrationPageState extends State<RegistrationPage> {
             event: widget.event,
             selectedTier: _currentTier,
             attendeeName: attendeeName,
+            attendeeEmail: attendeeEmail,
             attendeeInstitution: institution,
           ),
         ),
@@ -440,46 +475,6 @@ class _RegistrationPageState extends State<RegistrationPage> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // Step Indicator Banner matching Web Flow
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF192205),
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(
-                    color: AppColors.accent.withValues(alpha: 0.6),
-                  ),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      isFree
-                          ? 'TIKET GRATIS (REGISTER > DONE)'
-                          : 'LANGKAH 1 DARI 2 • REGISTRASI',
-                      style: GoogleFonts.montserrat(
-                        color: AppColors.accent,
-                        fontSize: 11,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: 0.5,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      isFree
-                          ? 'Kategori tiket gratis: langsung terdaftar tanpa tahapan pembayaran.'
-                          : 'Kategori tiket berbayar: lanjut ke pembayaran via Scan QRIS atau Transfer Bank.',
-                      style: GoogleFonts.montserrat(
-                        color: AppColors.white,
-                        fontSize: 12,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 16),
-
               // Card Info Event, Kategori Tiket & Status Harga
               Container(
                 width: double.infinity,
@@ -716,15 +711,19 @@ class _RegistrationPageState extends State<RegistrationPage> {
           child: Padding(
             padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
             child: ElevatedButton(
+              onPressed: (_isSubmitting || !_isFormComplete)
+                  ? null
+                  : _submitForm,
               style: ElevatedButton.styleFrom(
                 backgroundColor: AppColors.accent,
                 foregroundColor: AppColors.black,
+                disabledBackgroundColor: AppColors.grey2,
+                disabledForegroundColor: AppColors.grey,
                 padding: const EdgeInsets.symmetric(vertical: 16),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(14),
                 ),
               ),
-              onPressed: _isSubmitting ? null : _submitForm,
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
@@ -744,7 +743,7 @@ class _RegistrationPageState extends State<RegistrationPage> {
                       _isSubmitting
                           ? 'Memproses Pendaftaran...'
                           : isFree
-                          ? 'Daftar Sekarang (Gratis — Langsung Selesai)'
+                          ? 'Daftar Sekarang (Gratis)'
                           : 'Lanjut ke Pembayaran (${_currentTier.formattedPrice})',
                       overflow: TextOverflow.ellipsis,
                       style: GoogleFonts.montserrat(
@@ -787,12 +786,17 @@ class _RegistrationPageState extends State<RegistrationPage> {
     return TextFormField(
       controller: controller,
       keyboardType: keyboardType,
+      autovalidateMode: AutovalidateMode.onUserInteraction,
       style: GoogleFonts.montserrat(color: Colors.white, fontSize: 14),
       decoration: InputDecoration(
         hintText: hintText,
         hintStyle: GoogleFonts.montserrat(
           color: AppColors.grey,
           fontSize: 13.5,
+        ),
+        errorStyle: GoogleFonts.montserrat(
+          color: AppColors.danger,
+          fontSize: 12,
         ),
         prefixIcon: Icon(icon, color: AppColors.accent, size: 20),
         filled: true,
@@ -808,6 +812,14 @@ class _RegistrationPageState extends State<RegistrationPage> {
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(14),
           borderSide: const BorderSide(color: AppColors.accent, width: 1.5),
+        ),
+        errorBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(14),
+          borderSide: const BorderSide(color: AppColors.danger, width: 1.2),
+        ),
+        focusedErrorBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(14),
+          borderSide: const BorderSide(color: AppColors.danger, width: 1.5),
         ),
       ),
       validator: (value) {
