@@ -1,10 +1,13 @@
-
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:convena/models/certificate.dart';
+import 'package:convena/services/certificate_service.dart';
 import 'package:convena/theme.dart';
 
 class VerificateCertificationPage extends StatefulWidget {
-  const VerificateCertificationPage({super.key});
+  final String? initialCode;
+
+  const VerificateCertificationPage({super.key, this.initialCode});
 
   @override
   State<VerificateCertificationPage> createState() =>
@@ -13,13 +16,27 @@ class VerificateCertificationPage extends StatefulWidget {
 
 class _VerificateCertificationPageState
     extends State<VerificateCertificationPage> {
-  final TextEditingController _certController = TextEditingController(
-    text: 'CNV-2026-ITB-8821',
-  );
+  final CertificateService _certificateService = CertificateService();
+  final TextEditingController _certController = TextEditingController();
 
-  bool _isVerified = false;
+  Certificate? _verifiedCert;
+  List<Certificate> _myCertificates = [];
+  bool _isLoading = false;
+  bool _isLoadingMine = true;
+  bool _hasSearched = false;
+  String? _errorMessage;
 
-  final String certificateId = 'CNV-2026-ITB-8821';
+  @override
+  void initState() {
+    super.initState();
+    if (widget.initialCode != null && widget.initialCode!.trim().isNotEmpty) {
+      _certController.text = widget.initialCode!.trim();
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _verifyCertificate();
+      });
+    }
+    _loadMyCertificates();
+  }
 
   @override
   void dispose() {
@@ -27,8 +44,21 @@ class _VerificateCertificationPageState
     super.dispose();
   }
 
-  void _verifyCertificate() {
-    if (_certController.text.trim().isEmpty) {
+  Future<void> _loadMyCertificates() async {
+    final list = await _certificateService.fetchMyCertificates();
+    if (!mounted) return;
+    setState(() {
+      _myCertificates = list;
+      _isLoadingMine = false;
+      if (_certController.text.isEmpty && list.isNotEmpty) {
+        _certController.text = list.first.certificateNumber;
+      }
+    });
+  }
+
+  Future<void> _verifyCertificate([String? overrideCode]) async {
+    final input = (overrideCode ?? _certController.text).trim();
+    if (input.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
@@ -41,9 +71,34 @@ class _VerificateCertificationPageState
       return;
     }
 
+    if (overrideCode != null) {
+      _certController.text = input;
+    }
+
+    FocusScope.of(context).unfocus();
     setState(() {
-      _isVerified = true;
+      _isLoading = true;
+      _hasSearched = false;
+      _errorMessage = null;
+      _verifiedCert = null;
     });
+
+    try {
+      final result = await _certificateService.verifyCertificate(input);
+      if (!mounted) return;
+      setState(() {
+        _verifiedCert = result;
+        _hasSearched = true;
+        _isLoading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _errorMessage = e.toString().replaceFirst('CertificateException: ', '');
+        _hasSearched = true;
+        _isLoading = false;
+      });
+    }
   }
 
   @override
@@ -72,9 +127,9 @@ class _VerificateCertificationPageState
                 ),
               ),
             ),
-            const SizedBox(width: 44),
+            const SizedBox(width: 16),
             Text(
-              'Dashboard',
+              'Verifikasi Sertifikat',
               style: GoogleFonts.montserrat(
                 color: AppColors.white,
                 fontSize: 14,
@@ -84,14 +139,14 @@ class _VerificateCertificationPageState
           ],
         ),
       ),
-
       body: SingleChildScrollView(
+        padding: const EdgeInsets.only(bottom: 32),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             // JUDUL DAN DESKRIPSI
             Padding(
-              padding: const EdgeInsets.fromLTRB(24, 40, 24, 24),
+              padding: const EdgeInsets.fromLTRB(24, 24, 24, 20),
               child: Column(
                 children: [
                   Text(
@@ -104,21 +159,51 @@ class _VerificateCertificationPageState
                       height: 1.2,
                     ),
                   ),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 10),
                   Text(
                     'Validasi keabsahan dokumen penghargaan, '
                     'kepanitiaan, atau kehadiran peserta acara '
                     'mahasiswa melalui basis data Convena.',
                     textAlign: TextAlign.center,
                     style: GoogleFonts.montserrat(
-                      color: AppColors.white,
+                      color: AppColors.grey,
                       fontSize: 12,
-                      height: 1.3,
+                      height: 1.35,
                     ),
                   ),
                 ],
               ),
             ),
+
+            // SERTIFIKAT MILIK AKUN YANG SEDANG LOGIN
+            if (!_isLoadingMine && _myCertificates.isNotEmpty) ...[
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: Text(
+                  'SERTIFIKAT SAYA (${_myCertificates.length})',
+                  style: GoogleFonts.montserrat(
+                    color: AppColors.accent,
+                    fontSize: 11,
+                    fontWeight: FontWeight.bold,
+                    letterSpacing: 0.6,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 8),
+              ..._myCertificates.map(
+                (cert) => Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                  child: _exampleCertificate(
+                    label: '${cert.certificateNumber} • ${cert.eventTitle}',
+                    subtitle: cert.displayRoleLabel,
+                    code: cert.certificateNumber,
+                    dotColor: AppColors.accent,
+                    verifyImmediately: true,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+            ],
 
             // FORM VERIFIKASI
             Container(
@@ -127,9 +212,7 @@ class _VerificateCertificationPageState
               decoration: BoxDecoration(
                 color: AppColors.grey3,
                 borderRadius: BorderRadius.circular(18),
-                border: Border.all(
-                  color: AppColors.grey2,
-                ),
+                border: Border.all(color: AppColors.grey2),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -142,17 +225,23 @@ class _VerificateCertificationPageState
                       fontWeight: FontWeight.w600,
                     ),
                   ),
-
-                  const SizedBox(height: 14),
+                  const SizedBox(height: 12),
 
                   // INPUT NOMOR SERTIFIKAT
                   TextField(
                     controller: _certController,
+                    textCapitalization: TextCapitalization.characters,
+                    onSubmitted: (_) => _verifyCertificate(),
                     style: GoogleFonts.montserrat(
                       color: AppColors.white,
                       fontSize: 12,
                     ),
                     decoration: InputDecoration(
+                      hintText: 'Contoh: CNV-2026-ITB-8821',
+                      hintStyle: GoogleFonts.montserrat(
+                        color: AppColors.grey,
+                        fontSize: 12,
+                      ),
                       prefixIcon: const Icon(
                         Icons.search,
                         color: AppColors.grey,
@@ -160,9 +249,7 @@ class _VerificateCertificationPageState
                       ),
                       filled: true,
                       fillColor: AppColors.black,
-                      contentPadding: const EdgeInsets.symmetric(
-                        vertical: 10,
-                      ),
+                      contentPadding: const EdgeInsets.symmetric(vertical: 10),
                       border: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(10),
                         borderSide: BorderSide.none,
@@ -170,17 +257,18 @@ class _VerificateCertificationPageState
                     ),
                   ),
 
-                  const SizedBox(height: 18),
+                  const SizedBox(height: 14),
 
                   // BUTTON VERIFIKASI
                   SizedBox(
                     width: double.infinity,
                     height: 44,
                     child: ElevatedButton(
-                      onPressed: _verifyCertificate,
+                      onPressed: _isLoading ? null : () => _verifyCertificate(),
                       style: ElevatedButton.styleFrom(
                         backgroundColor: AppColors.accent,
                         foregroundColor: AppColors.black,
+                        disabledBackgroundColor: AppColors.grey2,
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(10),
                         ),
@@ -188,13 +276,24 @@ class _VerificateCertificationPageState
                       child: Row(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          const Icon(
-                            Icons.check_circle,
-                            size: 14,
-                          ),
-                          const SizedBox(width: 6),
+                          if (_isLoading) ...[
+                            const SizedBox(
+                              width: 15,
+                              height: 15,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: AppColors.black,
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                          ] else ...[
+                            const Icon(Icons.check_circle, size: 14),
+                            const SizedBox(width: 6),
+                          ],
                           Text(
-                            'VERIFIKASI SEKARANG',
+                            _isLoading
+                                ? 'MEMVALIDASI...'
+                                : 'VERIFIKASI SEKARANG',
                             style: GoogleFonts.montserrat(
                               fontWeight: FontWeight.bold,
                               fontSize: 12,
@@ -204,138 +303,52 @@ class _VerificateCertificationPageState
                       ),
                     ),
                   ),
-
-                  const SizedBox(height: 12),
-
-                  // CONTOH CEPAT
-                  Text(
-                    'Contoh Cepat:',
-                    style: GoogleFonts.montserrat(
-                      color: AppColors.grey,
-                      fontSize: 12,
-                    ),
-                  ),
-
-                  const SizedBox(height: 4),
-
-                  _exampleCertificate(
-                    'CNV-2026-ITB-8821 (ITB)',
-                    AppColors.accent,
-                  ),
-
-                  const SizedBox(height: 8),
-
-                  _exampleCertificate(
-                    'CNV-2026-ITB-8821 (ITB)',
-                    AppColors.white,
-                  ),
-
-                  const SizedBox(height: 10),
                 ],
               ),
             ),
-
             const SizedBox(height: 20),
-
             // HASIL VERIFIKASI
-            if (_isVerified) _verifiedCertificate(),
-
+            if (_hasSearched)
+              _verifiedCert != null
+                  ? _verifiedCertificate(_verifiedCert!)
+                  : _notFoundCard(),
             const SizedBox(height: 20),
-
-            // CTA
-            Container(
-              margin: const EdgeInsets.symmetric(horizontal: 16),
-              padding: const EdgeInsets.all(20),
-              decoration: BoxDecoration(
-                color: AppColors.grey3,
-                border: Border.all(
-                  color: AppColors.accent,
-                ),
-                borderRadius: BorderRadius.circular(20),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'SIAP MENGANGKAT ORMAWA ANDA?',
-                    style: GoogleFonts.montserrat(
-                      color: AppColors.accent,
-                      fontSize: 12,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-
-                  const SizedBox(height: 8),
-
-                  Text(
-                    'Bergabung bersama ratusan BEM dan Himpunan '
-                    'yang mengotomatisasi ticketing dan LPJ tanpa pusing.',
-                    style: GoogleFonts.montserrat(
-                      color: AppColors.white,
-                      fontSize: 11,
-                      height: 1.4,
-                    ),
-                  ),
-
-                  const SizedBox(height: 18),
-
-                  GestureDetector(
-                    onTap: () {},
-                    child: Row(
-                      children: [
-                        Text(
-                          'Jelajahi Demo Convena',
-                          style: GoogleFonts.montserrat(
-                            color: AppColors.accent,
-                            fontSize: 12,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        const Icon(
-                          Icons.arrow_forward,
-                          color: AppColors.accent,
-                          size: 16,
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-
-            const SizedBox(height: 20),
-
-            // FOOTER
-            _footer(),
-
-            const SizedBox(height: 24),
           ],
         ),
       ),
     );
   }
 
-  // CONTOH NOMOR SERTIFIKAT
-  Widget _exampleCertificate(String text, Color dotColor) {
+  Widget _exampleCertificate({
+    required String label,
+    required String code,
+    required Color dotColor,
+    String? subtitle,
+    bool verifyImmediately = false,
+  }) {
     return GestureDetector(
       onTap: () {
-        setState(() {
-          _certController.text = certificateId;
-          _isVerified = false;
-        });
+        if (verifyImmediately) {
+          _verifyCertificate(code);
+        } else {
+          setState(() {
+            _certController.text = code;
+            _hasSearched = false;
+            _verifiedCert = null;
+            _errorMessage = null;
+          });
+        }
       },
       child: Container(
         width: double.infinity,
-        padding: const EdgeInsets.symmetric(
-          horizontal: 10,
-          vertical: 10,
-        ),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
         decoration: BoxDecoration(
           color: AppColors.grey3,
           borderRadius: BorderRadius.circular(10),
           border: Border.all(
-            color: AppColors.grey2,
+            color: verifyImmediately
+                ? AppColors.accent.withValues(alpha: 0.5)
+                : AppColors.grey2,
           ),
         ),
         child: Row(
@@ -350,30 +363,97 @@ class _VerificateCertificationPageState
             ),
             const SizedBox(width: 10),
             Expanded(
-              child: Text(
-                text,
-                style: GoogleFonts.montserrat(
-                  color: AppColors.white,
-                  fontSize: 11,
-                ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    label,
+                    style: GoogleFonts.montserrat(
+                      color: AppColors.white,
+                      fontSize: 11,
+                      fontWeight: verifyImmediately
+                          ? FontWeight.w600
+                          : FontWeight.normal,
+                    ),
+                  ),
+                  if (subtitle != null && subtitle.isNotEmpty) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      subtitle,
+                      style: GoogleFonts.montserrat(
+                        color: AppColors.grey,
+                        fontSize: 10,
+                      ),
+                    ),
+                  ],
+                ],
               ),
             ),
+            if (verifyImmediately)
+              const Icon(
+                Icons.chevron_right,
+                color: AppColors.accent,
+                size: 18,
+              ),
           ],
         ),
       ),
     );
   }
 
-  // CARD SERTIFIKAT TERVERIFIKASI
-  Widget _verifiedCertificate() {
+  Widget _notFoundCard() {
+    final isConnectionError = _errorMessage != null;
+    return Container(
+      margin: const EdgeInsets.symmetric(horizontal: 16),
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: AppColors.grey3,
+        border: Border.all(color: AppColors.danger, width: 1.2),
+        borderRadius: BorderRadius.circular(18),
+      ),
+      child: Column(
+        children: [
+          const Icon(Icons.cancel_outlined, color: AppColors.danger, size: 40),
+          const SizedBox(height: 10),
+          Text(
+            isConnectionError
+                ? 'Gagal Menghubungi Server'
+                : 'Sertifikat Tidak Ditemukan',
+            textAlign: TextAlign.center,
+            style: GoogleFonts.montserrat(
+              color: AppColors.white,
+              fontSize: 14,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            isConnectionError
+                ? _errorMessage!
+                : 'Nomor sertifikat "${_certController.text.trim().toUpperCase()}" tidak terdaftar dalam basis data Convena.',
+            textAlign: TextAlign.center,
+            style: GoogleFonts.montserrat(
+              color: AppColors.grey,
+              fontSize: 11,
+              height: 1.4,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // CARD SERTIFIKAT TERVERIFIKASI (DATA LIVE DARI DATABASE)
+  Widget _verifiedCertificate(Certificate cert) {
+    final orgLine = cert.company.isNotEmpty
+        ? '${cert.organizationName.toUpperCase()} • ${cert.company.toUpperCase()}'
+        : cert.organizationName.toUpperCase();
+
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: 16),
       decoration: BoxDecoration(
         color: AppColors.grey3,
-        border: Border.all(
-          color: AppColors.accent,
-          width: 1,
-        ),
+        border: Border.all(color: AppColors.accent, width: 1),
         borderRadius: BorderRadius.circular(20),
       ),
       clipBehavior: Clip.antiAlias,
@@ -383,10 +463,7 @@ class _VerificateCertificationPageState
           // STATUS VERIFIED
           Container(
             color: AppColors.accent,
-            padding: const EdgeInsets.symmetric(
-              horizontal: 14,
-              vertical: 12,
-            ),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -398,36 +475,36 @@ class _VerificateCertificationPageState
                       size: 16,
                     ),
                     const SizedBox(width: 8),
-                    Text(
-                      'SERTIFIKAT RESMI TERVERIFIKASI',
-                      style: GoogleFonts.montserrat(
-                        color: AppColors.black,
-                        fontSize: 11,
-                        fontWeight: FontWeight.bold,
+                    Expanded(
+                      child: Text(
+                        cert.verified
+                            ? 'SERTIFIKAT RESMI TERVERIFIKASI'
+                            : 'STATUS: BELUM TERVERIFIKASI',
+                        style: GoogleFonts.montserrat(
+                          color: AppColors.black,
+                          fontSize: 11,
+                          fontWeight: FontWeight.bold,
+                        ),
                       ),
                     ),
                   ],
                 ),
-
                 const SizedBox(height: 8),
-
-                Padding(
-                  padding: const EdgeInsets.only(left: 20),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 5,
-                    ),
-                    decoration: BoxDecoration(
-                      color: AppColors.grey2,
-                      borderRadius: BorderRadius.circular(6),
-                    ),
-                    child: Text(
-                      certificateId + ' (ITB)',
-                      style: GoogleFonts.montserrat(
-                        color: AppColors.white,
-                        fontSize: 10,
-                      ),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 5,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppColors.grey2,
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: Text(
+                    cert.certificateNumber,
+                    style: GoogleFonts.montserrat(
+                      color: AppColors.white,
+                      fontSize: 10,
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
                 ),
@@ -441,18 +518,17 @@ class _VerificateCertificationPageState
             child: Column(
               children: [
                 Text(
-                  'HMIP ITB • INSTITUT TEKNOLOGI BANDUNG',
+                  orgLine,
                   textAlign: TextAlign.center,
                   style: GoogleFonts.montserrat(
                     color: AppColors.grey,
                     fontSize: 10,
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
-
-                const SizedBox(height: 20),
-
+                const SizedBox(height: 16),
                 Text(
-                  'SERTIFIKAT PENGHARGAAN',
+                  cert.displayTitle,
                   textAlign: TextAlign.center,
                   style: GoogleFonts.montserrat(
                     color: AppColors.white,
@@ -460,18 +536,15 @@ class _VerificateCertificationPageState
                     fontWeight: FontWeight.bold,
                   ),
                 ),
-
                 const SizedBox(height: 8),
-
                 Text(
-                  'Diberikan dengan bangga kepada:',
+                  cert.displaySubtitle,
                   style: GoogleFonts.montserrat(
                     color: AppColors.grey,
                     fontSize: 11,
                     fontStyle: FontStyle.italic,
                   ),
                 ),
-
                 const SizedBox(height: 10),
 
                 // NAMA PENERIMA
@@ -486,25 +559,62 @@ class _VerificateCertificationPageState
                     borderRadius: BorderRadius.circular(10),
                   ),
                   child: Text(
-                    'Muhammad Rizky Ramadhan',
+                    cert.recipientName,
                     textAlign: TextAlign.center,
                     style: GoogleFonts.montserrat(
                       color: AppColors.black,
-                      fontSize: 12,
+                      fontSize: 14,
                       fontWeight: FontWeight.bold,
                     ),
                   ),
                 ),
 
-                const SizedBox(height: 14),
-
-                Text(
-                  'NIM: 13522019',
-                  style: GoogleFonts.montserrat(
-                    color: AppColors.white,
-                    fontSize: 11,
+                if (cert.rank != null && cert.rank!.trim().isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 5,
+                    ),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF2B2108),
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(color: const Color(0xFFF59E0B)),
+                    ),
+                    child: Text(
+                      cert.rank!,
+                      style: GoogleFonts.montserrat(
+                        color: const Color(0xFFFDE68A),
+                        fontSize: 11,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
                   ),
-                ),
+                ],
+
+                if (cert.studentId != null &&
+                    cert.studentId!.trim().isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  Text(
+                    'NIM: ${cert.studentId}',
+                    style: GoogleFonts.montserrat(
+                      color: AppColors.white,
+                      fontSize: 11,
+                    ),
+                  ),
+                ],
+
+                if (cert.groupMembers.isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  Text(
+                    'Anggota: ${cert.groupMembers.join(', ')}',
+                    textAlign: TextAlign.center,
+                    style: GoogleFonts.montserrat(
+                      color: AppColors.grey,
+                      fontSize: 11,
+                    ),
+                  ),
+                ],
 
                 const SizedBox(height: 16),
 
@@ -512,9 +622,7 @@ class _VerificateCertificationPageState
                 Container(
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
-                    border: Border.all(
-                      color: AppColors.grey2,
-                    ),
+                    border: Border.all(color: AppColors.grey2),
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: RichText(
@@ -530,46 +638,45 @@ class _VerificateCertificationPageState
                           text: 'Atas partisipasi aktifnya sebagai ',
                         ),
                         TextSpan(
-                          text: 'ATTENDEE',
+                          text: cert.displayRoleLabel,
                           style: GoogleFonts.montserrat(
                             color: AppColors.accent,
                             fontWeight: FontWeight.bold,
                           ),
                         ),
-                        const TextSpan(
-                          text: ' dalam kegiatan ',
-                        ),
+                        const TextSpan(text: ' dalam kegiatan '),
                         TextSpan(
-                          text: 'Arkavidia 9.0: National Tech Festival & Hackathon',
+                          text: cert.eventTitle,
                           style: GoogleFonts.montserrat(
                             color: AppColors.white,
                             fontWeight: FontWeight.bold,
                           ),
                         ),
-                        const TextSpan(
-                          text: ' yang diselenggarakan pada tanggal 2026-10-22.',
+                        TextSpan(
+                          text:
+                              ' yang diterbitkan pada tanggal ${cert.issueDate}.',
                         ),
                       ],
                     ),
                   ),
                 ),
 
-                const SizedBox(height: 14),
+                // TANDA TANGAN DIGITAL (DINAMIS DARI DATABASE)
+                if (cert.signatories.isNotEmpty) ...[
+                  const SizedBox(height: 14),
+                  ...cert.signatories.map(
+                    (sig) => Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: _digitalSignature(
+                        sig.name,
+                        sig.title,
+                        sig.idNumber,
+                      ),
+                    ),
+                  ),
+                ],
 
-                // TANDA TANGAN DIGITAL
-                _digitalSignature(
-                  'Dr. Techn. Saiful Akbar, S.T., M.T.',
-                  'Ketua Program Studi STEI ITB',
-                ),
-
-                const SizedBox(height: 12),
-
-                _digitalSignature(
-                  'Arya Pratama',
-                  'Ketua Pelaksana Arkavidia 9.0',
-                ),
-
-                const SizedBox(height: 14),
+                const SizedBox(height: 4),
 
                 // QR VERIFICATION
                 Container(
@@ -598,10 +705,9 @@ class _VerificateCertificationPageState
                                 fontWeight: FontWeight.bold,
                               ),
                             ),
-                            const SizedBox(height: 6),
+                            const SizedBox(height: 4),
                             Text(
-                              'Pindai QR untuk verifikasi langsung '
-                              'di jaringan blockchain/DB',
+                              'Terdaftar resmi atas email ${cert.recipientEmail}',
                               style: GoogleFonts.montserrat(
                                 color: AppColors.grey,
                                 fontSize: 10,
@@ -622,28 +728,20 @@ class _VerificateCertificationPageState
     );
   }
 
-  // TANDA TANGAN DIGITAL
-  Widget _digitalSignature(String name, String role) {
+  Widget _digitalSignature(String name, String role, String? idNumber) {
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        border: Border.all(
-          color: AppColors.grey2,
-        ),
+        border: Border.all(color: AppColors.grey2),
         borderRadius: BorderRadius.circular(12),
       ),
       child: Column(
         children: [
           Container(
-            padding: const EdgeInsets.symmetric(
-              horizontal: 10,
-              vertical: 4,
-            ),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
             decoration: BoxDecoration(
-              border: Border.all(
-                color: AppColors.accent,
-              ),
+              border: Border.all(color: AppColors.accent),
               borderRadius: BorderRadius.circular(6),
             ),
             child: Text(
@@ -654,9 +752,7 @@ class _VerificateCertificationPageState
               ),
             ),
           ),
-
           const SizedBox(height: 8),
-
           Text(
             name,
             textAlign: TextAlign.center,
@@ -666,145 +762,15 @@ class _VerificateCertificationPageState
               fontWeight: FontWeight.bold,
             ),
           ),
-
           const SizedBox(height: 4),
-
           Text(
-            role,
+            idNumber != null && idNumber.isNotEmpty
+                ? '$role • $idNumber'
+                : role,
             textAlign: TextAlign.center,
-            style: GoogleFonts.montserrat(
-              color: AppColors.grey,
-              fontSize: 10,
-            ),
+            style: GoogleFonts.montserrat(color: AppColors.grey, fontSize: 10),
           ),
         ],
-      ),
-    );
-  }
-
-  // FOOTER CONVENA
-  Widget _footer() {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16),
-      child: Column(
-        children: [
-          const Divider(
-            color: AppColors.grey2,
-          ),
-
-          const SizedBox(height: 16),
-
-          Wrap(
-            alignment: WrapAlignment.center,
-            spacing: 4,
-            children: [
-              _footerBadge('TEL-U', AppColors.danger),
-              _footerBadge('ITB', AppColors.accent),
-              _footerBadge('UI', AppColors.grey),
-              _footerBadge('UGM', AppColors.danger),
-              _footerBadge('ITS', AppColors.white),
-              _footerBadge('UNAIR', AppColors.grey),
-            ],
-          ),
-
-          const SizedBox(height: 16),
-
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: AppColors.grey3,
-              borderRadius: BorderRadius.circular(18),
-              border: Border.all(
-                color: AppColors.grey2,
-              ),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                _footerTitle('FITUR UTAMA'),
-                _footerText('• Katalog Event Kampus'),
-                _footerText('• Sponsorship CRM'),
-                _footerText('• Manajemen Anggaran'),
-                _footerText('• Verifikasi E-Sertifikat'),
-
-                const SizedBox(height: 16),
-
-                _footerTitle('OPERASIONAL'),
-                _footerText('• Template LPJ Resmi'),
-                _footerText('• Audit Kuitansi & SPJ'),
-                _footerText('• QRIS & Virtual Account'),
-                _footerText('• Hak Akses Panitia'),
-              ],
-            ),
-          ),
-
-          const SizedBox(height: 24),
-
-          Text(
-            '2026 Convena. All rights reserved',
-            style: GoogleFonts.montserrat(
-              color: AppColors.grey,
-              fontSize: 10,
-            ),
-          ),
-
-          const SizedBox(height: 6),
-
-          Text(
-            'V1.0.0-rc  •  Akun Architecture',
-            style: GoogleFonts.montserrat(
-              color: AppColors.grey,
-              fontSize: 10,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  // FOOTER BADGE
-  Widget _footerBadge(String text, Color color) {
-    return Container(
-      padding: const EdgeInsets.symmetric(
-        horizontal: 10,
-        vertical: 5,
-      ),
-      decoration: BoxDecoration(
-        border: Border.all(color: color),
-        borderRadius: BorderRadius.circular(20),
-      ),
-      child: Text(
-        text,
-        style: GoogleFonts.montserrat(
-          color: color,
-          fontSize: 10,
-          fontWeight: FontWeight.bold,
-        ),
-      ),
-    );
-  }
-
-  // FOOTER TITLE
-  Widget _footerTitle(String text) {
-    return Text(
-      text,
-      style: GoogleFonts.montserrat(
-        color: AppColors.accent,
-        fontSize: 12,
-        fontWeight: FontWeight.bold,
-      ),
-    );
-  }
-
-  // FOOTER TEXT
-  Widget _footerText(String text) {
-    return Text(
-      text,
-      style: GoogleFonts.montserrat(
-        color: AppColors.grey,
-        fontSize: 10,
-        height: 1.5,
       ),
     );
   }

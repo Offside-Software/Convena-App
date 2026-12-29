@@ -1,4 +1,5 @@
 import 'package:convena/components/components.dart';
+import 'package:convena/pages/verificate_certification_page.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart'; // Import package Google Fonts
 import 'package:convena/theme.dart'; // Import file theme.dart
@@ -118,13 +119,12 @@ class _CertificatePageState extends State<CertificatePage> {
                   const SizedBox(height: 12),
                   ElevatedButton(
                     onPressed: () {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text(
-                            'Memverifikasi ${_certController.text}...',
-                            style: GoogleFonts.montserrat(),
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => VerificateCertificationPage(
+                            initialCode: _certController.text.trim(),
                           ),
-                          backgroundColor: AppColors.accent,
                         ),
                       );
                     },
