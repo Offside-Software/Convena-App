@@ -20,7 +20,9 @@ class ApiConfig {
   static String get baseUrl {
     const customUrl = String.fromEnvironment('API_URL');
     if (customUrl.isNotEmpty) {
-      return customUrl.replaceAll(RegExp(r'/+$'), '');
+      return customUrl
+          .replaceAll(RegExp(r'/+$'), '')
+          .replaceFirst(RegExp(r'/api$'), '');
     }
 
     if (kReleaseMode) {
